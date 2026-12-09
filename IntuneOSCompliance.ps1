@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#PSScriptInfo
 
-.VERSION 0.7.0
+.VERSION 0.7.1
 .GUID 5101b3d0-e968-4607-8b90-2562bfcb703f
 .AUTHOR Nick Benton
 .COMPANYNAME
@@ -14,6 +14,7 @@
 .REQUIREDSCRIPTS
 .EXTERNALSCRIPTDEPENDENCIES
 .RELEASENOTES
+v0.7.1 - Fixed build number validation and incorrect sorting for Windows builds now that they're 10.0.xxxxx.xxxxx
 v0.7.0 - Updated iOS/iPadOS Enrollment Platform Restrictions to detect whether supported OS has been updated in the last two months.
 v0.6.4 - Minor windows compliance bug fixes
 v0.6.3 - Updated handling for Windows hotpatch updates and limited update results to monthly only
@@ -134,7 +135,7 @@ param(
     [bool]$useGraphForWindowsUpdates = $true,
 
     [Parameter(Mandatory = $false, HelpMessage = 'Sets whether policy changes are made or just reported in the console output')]
-    [bool]$report = $true,
+    [bool]$report = $false,
 
     [Parameter(Mandatory = $false, HelpMessage = 'Provide the Microsoft Teams webhook URL to send notifications to')]
     [String]$teamsWebHook,
@@ -235,11 +236,11 @@ function Get-DeviceCompliancePolicy {
         [string]$os
     )
 
-    $graphApiVersion = 'Beta'
-    $Resource = 'deviceManagement/deviceCompliancePolicies'
+    $graphApiVersion = 'beta'
+    $resource = 'deviceManagement/deviceCompliancePolicies'
 
     try {
-        $uri = "https://graph.microsoft.com/$graphApiVersion/$($Resource)"
+        $uri = "https://graph.microsoft.com/$graphApiVersion/$($resource)"
         $graphResults = Invoke-MgGraphRequest -Uri $uri -Method Get -OutputType PSObject
 
         $results = @()
@@ -281,7 +282,7 @@ function Set-DeviceCompliancePolicy() {
         $JSON
     )
 
-    $graphApiVersion = 'Beta'
+    $graphApiVersion = 'beta'
     $resource = "deviceManagement/deviceCompliancePolicies/$id"
     if ($PSCmdlet.ShouldProcess('Compliance policy', 'Update')) {
         try {
@@ -313,11 +314,11 @@ function Get-EnrolmentPlatformRestriction {
         [string]$os
     )
 
-    $graphApiVersion = 'Beta'
-    $Resource = 'deviceManagement/deviceEnrollmentConfigurations'
+    $graphApiVersion = 'beta'
+    $resource = 'deviceManagement/deviceEnrollmentConfigurations'
 
     try {
-        $uri = "https://graph.microsoft.com/$graphApiVersion/$($Resource)"
+        $uri = "https://graph.microsoft.com/$graphApiVersion/$($resource)"
         $graphResults = Invoke-MgGraphRequest -Uri $uri -Method Get -OutputType PSObject
 
         $results = @()
@@ -359,7 +360,7 @@ function Set-EnrolmentPlatformRestriction() {
         $JSON
     )
 
-    $graphApiVersion = 'Beta'
+    $graphApiVersion = 'beta'
     $resource = "deviceManagement/deviceEnrollmentConfigurations/$id"
     if ($PSCmdlet.ShouldProcess('Enrolment platform restriction', 'Update')) {
         try {
@@ -391,19 +392,19 @@ function Get-AppProtectionPolicy {
         [string]$os
     )
 
-    $graphApiVersion = 'Beta'
+    $graphApiVersion = 'beta'
     if ($os -eq 'Android') {
-        $Resource = 'deviceAppManagement/androidManagedAppProtections'
+        $resource = 'deviceAppManagement/androidManagedAppProtections'
     }
     elseif ($os -eq 'iOS') {
-        $Resource = 'deviceAppManagement/iosManagedAppProtections'
+        $resource = 'deviceAppManagement/iosManagedAppProtections'
     }
     elseif ($os -eq 'Windows') {
-        $Resource = 'deviceAppManagement/windowsManagedAppProtections'
+        $resource = 'deviceAppManagement/windowsManagedAppProtections'
     }
 
     try {
-        $uri = "https://graph.microsoft.com/$graphApiVersion/$($Resource)"
+        $uri = "https://graph.microsoft.com/$graphApiVersion/$($resource)"
         $graphResults = Invoke-MgGraphRequest -Uri $uri -Method Get -OutputType PSObject
 
         $results = @()
@@ -443,7 +444,7 @@ function Set-AppProtectionPolicy() {
         $JSON
     )
 
-    $graphApiVersion = 'Beta'
+    $graphApiVersion = 'beta'
 
     if ($os -eq 'iOS') {
         $resource = "deviceAppManagement/iosManagedAppProtections/$id"
@@ -523,11 +524,11 @@ function Get-WindowsUpdateBuildGraph {
         [string]$osVersion
     )
 
-    $graphApiVersion = 'Beta'
-    $Resource = 'admin/windows/updates/catalog/entries?$expand=microsoft.graph.windowsUpdates.qualityUpdateCatalogEntry/productRevisions'
+    $graphApiVersion = 'beta'
+    $resource = 'admin/windows/updates/catalog/entries?$expand=microsoft.graph.windowsUpdates.qualityUpdateCatalogEntry/productRevisions'
 
     try {
-        $uri = "https://graph.microsoft.com/$graphApiVersion/$($Resource)"
+        $uri = "https://graph.microsoft.com/$graphApiVersion/$($resource)"
         $graphResults = Invoke-MgGraphRequest -Uri $uri -Method Get -OutputType PSObject
 
         $results = @()
@@ -555,7 +556,7 @@ function Get-WindowsUpdateBuildGraph {
             }
         }
 
-        return $filteredResults | Sort-Object -Property version -Descending -Unique
+        return $filteredResults | Sort-Object { [version]$_.version } -Descending
     }
     catch {
         Write-Error $_.Exception.Message
@@ -656,14 +657,14 @@ function Get-EndOfLifeDate {
     )
 
     switch ($os) {
-        'Windows' { $Resource = 'products/windows' }
-        'macOS' { $Resource = 'products/macos' }
-        'Android' { $Resource = 'products/android' }
-        'iOS' { $Resource = 'products/ipados' }
+        'Windows' { $resource = 'products/windows' }
+        'macOS' { $resource = 'products/macos' }
+        'Android' { $resource = 'products/android' }
+        'iOS' { $resource = 'products/ipados' }
     }
 
     try {
-        $uri = "https://endoflife.date/api/v1/$($Resource)"
+        $uri = "https://endoflife.date/api/v1/$($resource)"
         $eolResults = Invoke-RestMethod -Uri $uri -Method Get
         $results = $eolResults.result.releases
 
@@ -741,8 +742,8 @@ Write-Host '
 
 Write-Host "`nIntuneOSCompliance - Automatic update of Microsoft Intune operating system compliance and app protection policies." -ForegroundColor Green
 Write-Host "`nNick Benton - oddsandendpoints.co.uk" -NoNewline;
-Write-Host ' | Version' -NoNewline; Write-Host ' 0.7.0 Public Preview' -ForegroundColor Yellow -NoNewline
-Write-Host ' | Last updated: ' -NoNewline; Write-Host '2026-11-19' -ForegroundColor Magenta
+Write-Host ' | Version' -NoNewline; Write-Host ' 0.7.1 Public Preview' -ForegroundColor Yellow -NoNewline
+Write-Host ' | Last updated: ' -NoNewline; Write-Host '2026-12-09' -ForegroundColor Magenta
 Write-Host "`nIf you have any feedback, open an issue at https://github.com/ennnbeee/IntuneOSCompliance/issues" -ForegroundColor Cyan
 Start-Sleep -Seconds $rndWait
 #endregion
@@ -888,7 +889,7 @@ if ($compliance -eq $true) {
                 $buildEol = $windowsBuilds | Where-Object { $_.version -eq $osVersion } | Select-Object -ExpandProperty isEol
 
                 # Validate the latest build format
-                if ($latestBuild -match '^\d{2}\.\d{1}\.\d{5}\.\d{4}$') {
+                if ($latestBuild -match '^\d{2}\.\d{1}\.\d{5}\.\d{4}$' -or $latestBuild -match '^\d{2}\.\d{1}\.\d{5}\.\d{5}$') {
                     # end of life but up to date
                     if ($buildEol -eq $true -and $null -ne $latestBuild -and $latestBuild -eq $minVersion) {
                         Write-Host "$os $policyType policy with $os $('10.0.' + $osVersion) is end-of-life and should be removed from the policy" -ForegroundColor Red
@@ -926,7 +927,7 @@ if ($compliance -eq $true) {
                     $buildEol = $windowsBuilds | Where-Object { $_.version -eq $osVersion } | Select-Object -ExpandProperty isEol
 
                     # Validate the latest build format
-                    if ($latestBuild -match '^\d{2}\.\d{1}\.\d{5}\.\d{4}$') {
+                    if ($latestBuild -match '^\d{2}\.\d{1}\.\d{5}\.\d{4}$' -or $latestBuild -match '^\d{2}\.\d{1}\.\d{5}\.\d{5}$') {
                         # end of life but up to date
                         if ($buildEol -eq $true -and $null -ne $latestBuild -and $latestBuild -eq $minVersion) {
                             Write-Host "$os $policyType policy with $os $('10.0.' + $osVersion) is end-of-life and should be removed from the policy" -ForegroundColor Red
