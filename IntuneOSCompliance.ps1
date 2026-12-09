@@ -135,7 +135,7 @@ param(
     [bool]$useGraphForWindowsUpdates = $true,
 
     [Parameter(Mandatory = $false, HelpMessage = 'Sets whether policy changes are made or just reported in the console output')]
-    [bool]$report = $false,
+    [bool]$report = $true,
 
     [Parameter(Mandatory = $false, HelpMessage = 'Provide the Microsoft Teams webhook URL to send notifications to')]
     [String]$teamsWebHook,
