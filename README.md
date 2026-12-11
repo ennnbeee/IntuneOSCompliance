@@ -46,7 +46,11 @@ IntuneOSCompliance is currently in Public Preview, meaning that although the it 
 
 ## 🔄 Updates
 
-- **v0.7.0**
+- **v0.7.2**
+  - Added logic to cover Windows hotpatch updates and baselines, will use hotpatch updates by default set with `$windowsHotpatch = $true`.
+  - Added support for Windows build versions that break over the 10.0.XXXXX.9999 value.
+  - Fixed issues with compliance offsets.
+- v0.7.0
   - Updated iOS/iPadOS Enrollment Platform Restrictions to detect whether supported OS has been updated in the last two months.
 - v0.6.0
   - Teams notifications now support links to update catalog documents.

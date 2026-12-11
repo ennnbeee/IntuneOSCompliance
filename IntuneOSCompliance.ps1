@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#PSScriptInfo
 
-.VERSION 0.7.1
+.VERSION 0.7.2
 .GUID 5101b3d0-e968-4607-8b90-2562bfcb703f
 .AUTHOR Nick Benton
 .COMPANYNAME
@@ -14,6 +14,7 @@
 .REQUIREDSCRIPTS
 .EXTERNALSCRIPTDEPENDENCIES
 .RELEASENOTES
+v0.7.2 - Added support for Windows Hotpatch updates: default behaviour is to use the hotpatch updates.
 v0.7.1 - Fixed build number validation and incorrect sorting for Windows builds now that they're 10.0.xxxxx.xxxxx
 v0.7.0 - Updated iOS/iPadOS Enrollment Platform Restrictions to detect whether supported OS has been updated in the last two months.
 v0.6.4 - Minor windows compliance bug fixes
@@ -133,6 +134,9 @@ param(
 
     [Parameter(Mandatory = $false, HelpMessage = 'Specify whether to use the Graph API for retrieving Windows Updates data')]
     [bool]$useGraphForWindowsUpdates = $true,
+
+    [Parameter(Mandatory = $false, HelpMessage = 'Set to true if Windows Hotpatch is in use')]
+    [bool]$windowsHotpatch = $true,
 
     [Parameter(Mandatory = $false, HelpMessage = 'Sets whether policy changes are made or just reported in the console output')]
     [bool]$report = $true,
@@ -549,9 +553,10 @@ function Get-WindowsUpdateBuildGraph {
         $filteredResults = foreach ($result in $trimmedResults) {
             foreach ($revision in ($result.productRevisions | Where-Object { $_.osBuild.buildNumber -eq [int]$osVersion })) {
                 [PSCustomObject]@{
-                    version  = $revision.id
-                    link     = $revision.knowledgeBaseArticle.url
-                    hotpatch = $revision.isHotpatchUpdate
+                    version      = $revision.id
+                    link         = $revision.knowledgeBaseArticle.url
+                    hotpatch     = $revision.isHotpatchUpdate
+                    dateReleased = $revision.releaseDateTime
                 }
             }
         }
@@ -742,8 +747,8 @@ Write-Host '
 
 Write-Host "`nIntuneOSCompliance - Automatic update of Microsoft Intune operating system compliance and app protection policies." -ForegroundColor Green
 Write-Host "`nNick Benton - oddsandendpoints.co.uk" -NoNewline;
-Write-Host ' | Version' -NoNewline; Write-Host ' 0.7.1 Public Preview' -ForegroundColor Yellow -NoNewline
-Write-Host ' | Last updated: ' -NoNewline; Write-Host '2026-12-09' -ForegroundColor Magenta
+Write-Host ' | Version' -NoNewline; Write-Host ' 0.7.2 Public Preview' -ForegroundColor Yellow -NoNewline
+Write-Host ' | Last updated: ' -NoNewline; Write-Host '2026-12-11' -ForegroundColor Magenta
 Write-Host "`nIf you have any feedback, open an issue at https://github.com/ennnbeee/IntuneOSCompliance/issues" -ForegroundColor Cyan
 Start-Sleep -Seconds $rndWait
 #endregion
@@ -841,20 +846,47 @@ if ($compliance -eq $true) {
                 else {
                     $(Get-WindowsUpdateBuild -osVersion $version)
                 })
-            if ($latestBuilds -is [array] -and $latestBuilds.Count -ge $complianceOffset) {
-                $latestBuild = $latestBuilds[$complianceOffset]
-            }
-            # Handle cases where no latest builds are found
-            elseif ($null -eq $latestBuilds) {
-                if ($version -eq '26300') {
-                    $latestBuild = @{ version = "10.0.$version.9550"; link = 'https://support.microsoft.com/en-us/servicing/os/windows-11/2026/09/windows-11-version-26h2-update-history' }
+
+            # hotpatch updates
+            $latestHotpatchBuilds = $($latestBuilds | Where-Object { $_.hotpatch -eq $true })
+            if ($latestHotpatchBuilds -is [array]) {
+                if ($latestHotpatchBuilds.Count -gt $complianceOffset) {
+                    $latestHotpatchBuild = $latestHotpatchBuilds[$complianceOffset]
                 }
                 else {
-                    $latestBuild = @{ version = "10.0.$version.0000"; link = 'https://support.microsoft.com/en-us/servicing/os/windows-11/2026/09/windows-11-version-26h2-update-history' }
+                    $latestHotpatchBuild = $latestHotpatchBuilds[-1]
                 }
             }
             else {
-                $latestBuild = $latestBuilds
+                $latestHotpatchBuild = $latestHotpatchBuilds
+            }
+
+            # standard updates
+            $latestStandardBuilds = $($latestBuilds | Where-Object { $_.hotpatch -eq $false })
+            if ($latestStandardBuilds -is [array]) {
+                if ($latestStandardBuilds.Count -gt $complianceOffset) {
+                    $latestStandardBuild = $latestStandardBuilds[$complianceOffset]
+                }
+                else {
+                    $latestStandardBuild = $latestStandardBuilds[-1]
+                }
+            }
+            else {
+                $latestStandardBuild = $latestStandardBuilds
+            }
+
+            # hotpatch, with logic to cover baselines
+            if ($windowsHotpatch -eq $true) {
+                if ($latestHotpatchBuild.dateReleased -eq $latestStandardBuild.dateReleased) {
+                    $latestBuild = $latestHotpatchBuild
+                }
+                else {
+                    $latestBuild = $latestStandardBuild
+                }
+            }
+            # baseline and standard builds
+            else {
+                $latestBuild = $latestStandardBuild
             }
 
             #Eol
@@ -1030,9 +1062,14 @@ if ($compliance -eq $true) {
             $version = $_
             $latestBuildLink = $null
             try {
-                $latestBuilds = (Get-AppleUpdateBuild -OS 'macOS' -osVersion $version)
-                if ($latestBuilds -is [array] -and $latestBuilds.Count -ge $complianceOffset) {
-                    $latestBuild = $latestBuilds[$complianceOffset]
+                $latestBuilds = (Get-AppleUpdateBuild -OS $os -osVersion $version)
+                if ($latestBuilds -is [array]) {
+                    if ($latestBuilds.Count -gt $complianceOffset) {
+                        $latestBuild = $latestBuilds[$complianceOffset]
+                    }
+                    else {
+                        $latestBuild = $latestBuilds[-1]
+                    }
                 }
                 else {
                     $latestBuild = $latestBuilds
@@ -1174,8 +1211,13 @@ if ($compliance -eq $true) {
             $latestBuildLink = $null
             try {
                 $latestBuilds = Get-AppleUpdateBuild -OS 'iOS' -osVersion $version
-                if ($latestBuilds -is [array] -and $latestBuilds.Count -ge $complianceOffset) {
-                    $latestBuild = $latestBuilds[$complianceOffset]
+                if ($latestBuilds -is [array]) {
+                    if ($latestBuilds.Count -gt $complianceOffset) {
+                        $latestBuild = $latestBuilds[$complianceOffset]
+                    }
+                    else {
+                        $latestBuild = $latestBuilds[-1]
+                    }
                 }
                 else {
                     $latestBuild = $latestBuilds
